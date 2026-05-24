@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Menu Digital - Restaurante</title>
+    <script src="https://jsdelivr.net"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: #f5f5f7; padding: 15px; padding-bottom: 80px; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 15px; }
+        h2 { margin-bottom: 15px; color: #333; }
+        input, select, button { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; }
+        button { background: #ff4757; color: white; border: none; font-weight: bold; cursor: pointer; }
+        .grid-cardapio { display: grid; grid-template-columns: 1fr; gap: 15px; }
+        .item-produto { display: flex; align-items: center; background: white; padding: 10px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .item-produto img { width: 70px; height: 70px; border-radius: 8px; object-fit: cover; margin-right: 15px; }
+        .item-info { flex: 1; }
+        .item-info h4 { color: #222; }
+        .item-info p { color: #ff4757; font-weight: bold; margin-top: 4px; }
+        .btn-add { width: auto; padding: 6px 12px; background: #2ed573; margin: 0; }
+        .carrinho-fixo { position: fixed; bottom: 0; left: 0; right: 0; background: #2f3542; color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <!-- Passo 1: Cadastro do Cliente -->
+    <div id="secao-cadastro" class="card">
+        <h2>Seja Bem-Vindo! 👋</h2>
+        <input type="text" id="nome" placeholder="Seu Nome completo">
+        <input type="tel" id="telefone" placeholder="WhatsApp / Telefone">
+        <select id="tipo_entrega" onchange="mudarTipoEntrega()">
+            <option value="mesa">Pedido na Mesa</option>
+            <option value="delivery">Delivery (Entrega)</option>
+        </select>
+        <input type="text" id="detalhe_entrega" placeholder="Número da Mesa">
+        <button onclick="salvarCliente()">Entrar no Cardápio</button>
+    </div>
+
+    <!-- Passo 2: Cardápio -->
+    <div id="secao-cardapio" class="hidden">
+        <h2>Cardápio Variado 🍕🍔🥤</h2>
+        <div id="lista-produtos" class="grid-cardapio"></div>
+    </div>
+
+    <!-- Carrinho Flutuante -->
+    <div id="carrinho" class="carrinho-fixo hidden">
+        <span>Total: R$ <b id="total-carrinho">0.00</b></span>
+        <button class="btn-add" style="background:#ff4757" onclick="enviarPedido()">Fechar Pedido</button>
+    </div>
+
+    <script>
+        // SUBSTITUA PELAS SUAS CREDENCIAIS DO SUPABASE
+        const SUPABASE_URL = "sb_publishable_gEgNFXzqUNsU65TXb_yVcg_BvjIXZ3x";
+        const SUPABASE_KEY = "sb_secret_e0pSqmEoNl2BnB6UUC8iBQ_XuJsh6ZJ";
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let clienteAtual = null;
+        let carrinhoItens = [];
+        let produtosBanco = [];
+
+        function mudarTipoEntrega() {
+            const tipo = document.getElementById('tipo_entrega').value;
+            document.getElementById('detalhe_entrega').placeholder = tipo === 'mesa' ? 'Número da Mesa' : 'Endereço Completo';
+        }
+
+        async function salvarCliente() {
+            const nome = document.getElementById('nome').value;
+            const telefone = document.getElementById('telefone').value;
+            const tipo_entrega = document.getElementById('tipo_entrega').value;
+            const detalhe_entrega = document.getElementById('detalhe_entrega').value;
+
+            if(!nome || !telefone || !detalhe_entrega) return alert('Preencha todos os campos!');
+
+            const { data, error } = await supabase.from('clientes').insert([{ nome, telefone, tipo_entrega, detalhe_entrega ]}).select();
+            
+            if(error) return alert('Erro ao cadastrar');
+            
+            clienteAtual = data[0];
+            document.getElementById('secao-cadastro').classList.add('hidden');
+            document.getElementById('secao-cardapio').classList.remove('hidden');
+            carregarCardapio();
+        }
+
+        async function carregarCardapio() {
+            const { data: produtos } = await supabase.from('produtos').select('*');
+            produtosBanco = produtos;
+            const container = document.getElementById('lista-produtos');
+            container.innerHTML = '';
+
+            produtos.forEach(prod => {
+                container.innerHTML += `
+                    <div class="item-produto">
+                        <img src="${prod.imagem_url || 'https://placeholder.com'}" alt="${prod.nome}">
+                        <div class="item-info">
+                            <h4>${prod.nome}</h4>
+                            <small>${prod.categoria}</small>
+                            <p>R$ ${prod.preco.toFixed(2)}</p>
+                        </div>
+                        <button class="btn-add" onclick="adicionarAoCarrinho('${prod.id}')">+</button>
+                    </div>
+                `;
+            });
+        }
+
+        function adicionarAoCarrinho(id) {
+            const produto = produtosBanco.find(p => p.id === id);
+            carrinhoItens.push(produto);
+            document.getElementById('carrinho').classList.remove('hidden');
+            atualizarTotal();
+        }
+
+        function atualizarTotal() {
+            const total = carrinhoItens.reduce((sum, item) => sum + parseFloat(item.preco), 0);
+            document.getElementById('total-carrinho').innerText = total.toFixed(2);
+        }
+
+        async function enviarPedido() {
+            if(carrinhoItens.length === 0) return;
+            const total = carrinhoItens.reduce((sum, item) => sum + parseFloat(item.preco), 0);
+            
+            const { error } = await supabase.from('pedidos').insert([{
+                cliente_id: clienteAtual.id,
+                itens: carrinhoItens,
+                total: total
+            }]);
+
+            if(error) return alert('Erro ao processar pedido.');
+            
+            alert('Pedido enviado com sucesso para a cozinha!');
+            carrinhoItens = [];
+            document.getElementById('carrinho').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
