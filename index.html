@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Menu Digital - Restaurante</title>
+    <!-- Script Oficial Atualizado do Supabase -->
     <script src="https://jsdelivr.net"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
@@ -35,7 +36,7 @@
             <option value="delivery">Delivery (Entrega)</option>
         </select>
         <input type="text" id="detalhe_entrega" placeholder="Número da Mesa">
-        <button onclick="salvarCliente()">Entrar no Cardápio</button>
+        <button id="btn-entrar-cardapio" onclick="salvarCliente()">Entrar no Cardápio</button>
     </div>
 
     <!-- Passo 2: Cardápio -->
@@ -51,10 +52,12 @@
     </div>
 
     <script>
-        // SUBSTITUA PELAS SUAS CREDENCIAIS DO SUPABASE
+        // ATENÇÃO: COLOQUE SUAS CREDENCIAIS REAIS DO SUPABASE AQUI
         const SUPABASE_URL = "sb_publishable_gEgNFXzqUNsU65TXb_yVcg_BvjIXZ3x";
         const SUPABASE_KEY = "sb_secret_e0pSqmEoNl2BnB6UUC8iBQ_XuJsh6ZJ";
-        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        // Inicialização padrão e segura para navegadores mobiles e desktop
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         let clienteAtual = null;
         let carrinhoItens = [];
@@ -71,44 +74,72 @@
             const tipo_entrega = document.getElementById('tipo_entrega').value;
             const detalhe_entrega = document.getElementById('detalhe_entrega').value;
 
-            if(!nome || !telefone || !detalhe_entrega) return alert('Preencha todos os campos!');
+            if(!nome || !telefone || !detalhe_entrega) {
+                alert('Por favor, preencha todos os campos!');
+                return;
+            }
 
-            const { data, error } = await supabase.from('clientes').insert([{ nome, telefone, tipo_entrega, detalhe_entrega ]}).select();
-            
-            if(error) return alert('Erro ao cadastrar');
-            
-            clienteAtual = data[0];
-            document.getElementById('secao-cadastro').classList.add('hidden');
-            document.getElementById('secao-cardapio').classList.remove('hidden');
-            carregarCardapio();
+            try {
+                const { data, error } = await supabase
+                    .from('clientes')
+                    .insert([{ nome, telefone, tipo_entrega, detalhe_entrega }])
+                    .select();
+                
+                if(error) throw error;
+                
+                if (data && data.length > 0) {
+                    clienteAtual = data[0]; // Correção crucial: salva o objeto do cliente inserido
+                    document.getElementById('secao-cadastro').classList.add('hidden');
+                    document.getElementById('secao-cardapio').classList.remove('hidden');
+                    await carregarCardapio();
+                } else {
+                    alert('Erro inesperado ao salvar cadastro.');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Erro de conexão com o banco de dados. Verifique suas chaves do Supabase.');
+            }
         }
 
         async function carregarCardapio() {
-            const { data: produtos } = await supabase.from('produtos').select('*');
-            produtosBanco = produtos;
-            const container = document.getElementById('lista-produtos');
-            container.innerHTML = '';
+            try {
+                const { data: produtos, error } = await supabase.from('produtos').select('*');
+                if(error) throw error;
 
-            produtos.forEach(prod => {
-                container.innerHTML += `
-                    <div class="item-produto">
-                        <img src="${prod.imagem_url || 'https://placeholder.com'}" alt="${prod.nome}">
-                        <div class="item-info">
-                            <h4>${prod.nome}</h4>
-                            <small>${prod.categoria}</small>
-                            <p>R$ ${prod.preco.toFixed(2)}</p>
+                produtosBanco = produtos;
+                const container = document.getElementById('lista-produtos');
+                container.innerHTML = '';
+
+                if(produtosBanco.length === 0) {
+                    container.innerHTML = '<p>Nenhum produto cadastrado no cardápio ainda.</p>';
+                    return;
+                }
+
+                produtos.forEach(prod => {
+                    container.innerHTML += `
+                        <div class="item-produto">
+                            <img src="${prod.imagem_url || 'https://placeholder.com'}" alt="${prod.nome}">
+                            <div class="item-info">
+                                <h4>${prod.nome}</h4>
+                                <small>${prod.categoria}</small>
+                                <p>R$ ${parseFloat(prod.preco).toFixed(2)}</p>
+                            </div>
+                            <button class="btn-add" onclick="adicionarAoCarrinho('${prod.id}')">+</button>
                         </div>
-                        <button class="btn-add" onclick="adicionarAoCarrinho('${prod.id}')">+</button>
-                    </div>
-                `;
-            });
+                    `;
+                });
+            } catch (err) {
+                console.error(err);
+            }
         }
 
         function adicionarAoCarrinho(id) {
             const produto = produtosBanco.find(p => p.id === id);
-            carrinhoItens.push(produto);
-            document.getElementById('carrinho').classList.remove('hidden');
-            atualizarTotal();
+            if(produto) {
+                carrinhoItens.push(produto);
+                document.getElementById('carrinho').classList.remove('hidden');
+                atualizarTotal();
+            }
         }
 
         function atualizarTotal() {
@@ -120,17 +151,22 @@
             if(carrinhoItens.length === 0) return;
             const total = carrinhoItens.reduce((sum, item) => sum + parseFloat(item.preco), 0);
             
-            const { error } = await supabase.from('pedidos').insert([{
-                cliente_id: clienteAtual.id,
-                itens: carrinhoItens,
-                total: total
-            }]);
+            try {
+                const { error } = await supabase.from('pedidos').insert([{
+                    cliente_id: clienteAtual.id,
+                    itens: carrinhoItens,
+                    total: total
+                }]);
 
-            if(error) return alert('Erro ao processar pedido.');
-            
-            alert('Pedido enviado com sucesso para a cozinha!');
-            carrinhoItens = [];
-            document.getElementById('carrinho').classList.add('hidden');
+                if(error) throw error;
+                
+                alert('Pedido enviado com sucesso para a cozinha!');
+                carrinhoItens = [];
+                document.getElementById('carrinho').classList.add('hidden');
+            } catch (err) {
+                console.error(err);
+                alert('Erro ao processar o seu pedido.');
+            }
         }
     </script>
 </body>
